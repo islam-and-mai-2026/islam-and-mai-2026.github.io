@@ -56,17 +56,23 @@ if(location.hash==='#open'||location.hash==='#open-en'){document.body.classList.
 if(location.hash==='#open-en'){setLang('en');openInv();document.body.classList.add('nofx');all('.reveal').forEach(function(e){e.classList.add('in')})}
 
 // hall photos: add file names here (files go in ). Section stays hidden while empty.
-var CONFIG={hallPhotos:['facade.jpg','hall-1.jpg','stage.jpg','hall-2.jpg'],whatsappFallback:''};
+var CONFIG={hallPhotos:['facade.jpg','hall-1.jpg','stage.jpg','hall-2.jpg'],
+ // Google Form backend: filled in after the form is created.
+ gform:{action:'https://docs.google.com/forms/d/e/1FAIpQLSe2nR0SuppRGZyM4gCVtT7XhFW-WtZkAcv2UD78hQvN_SiG7g/formResponse',name:'entry.1837862182',attending:'entry.1950865353',comment:'entry.1693842160'}};
 if(CONFIG.hallPhotos.length){var gl=$('#gallery');CONFIG.hallPhotos.forEach(function(f){var im=new Image();im.src=''+f;im.loading='lazy';im.alt='Olivia Hall';gl.appendChild(im)});$('#gallery-sec').hidden=false}
-// RSVP (Netlify Forms: posts to the site itself)
+// RSVP (posts to a Google Form; answers land in the couple's Google Sheet)
 var form=$('#rsvp'),msg=$('#rsvp-msg');
 var T={ok:{ar:'شكرًا لك! وصل ردّك.',en:'Thank you! Your reply was received.'},err:{ar:'تعذّر الإرسال. حاول مرة أخرى.',en:'Could not send. Please try again.'}};
+var ATT={yes:'سيحضر',no:'يعتذر'};
 form.addEventListener('submit',function(e){
  e.preventDefault();
  var btn=form.querySelector('button');btn.disabled=true;
- var body=new URLSearchParams(new FormData(form)).toString();
- fetch('/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body})
- .then(function(r){if(!r.ok)throw 0;msg.className='rsvp-msg';msg.textContent=T.ok[lang];msg.hidden=false;form.reset();})
+ var fd=new FormData(form),body=new URLSearchParams();
+ body.append(CONFIG.gform.name,fd.get('name')||'');
+ body.append(CONFIG.gform.attending,ATT[fd.get('attending')]||fd.get('attending')||'');
+ body.append(CONFIG.gform.comment,fd.get('comment')||'');
+ fetch(CONFIG.gform.action,{method:'POST',mode:'no-cors',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body.toString()})
+ .then(function(){msg.className='rsvp-msg';msg.textContent=T.ok[lang];msg.hidden=false;form.reset();})
  .catch(function(){msg.className='rsvp-msg err';msg.textContent=T.err[lang];msg.hidden=false;})
  .then(function(){btn.disabled=false});
 });
