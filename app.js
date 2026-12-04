@@ -79,51 +79,84 @@ form.addEventListener('submit',function(e){
 // sparkles
 var SP=$('.sparkles');
 if(!matchMedia('(prefers-reduced-motion: reduce)').matches){for(var j=0;j<22;j++){var q=document.createElement('i');q.style.left=Math.random()*100+'%';q.style.top=Math.random()*100+'%';q.style.animationDelay=(Math.random()*3)+'s';q.style.animationDuration=(2.5+Math.random()*3)+'s';SP.appendChild(q)}}
-// music: gapless loop via Web Audio (falls back to the <audio> element with loop)
+// music: gapless loop via Web Audio, with a plain <audio loop> fallback and tap-to-resume for iOS
 var bgm=$('#bgm'),mb=$('#music');
-var ac=null,gainN=null,ready=false,playing=false,fb=false;
+var ac=null,gainN=null,ready=false,playing=false,fb=false,wanted=false;
 function markPlay(){playing=true;mb.classList.add('on');mb.hidden=false;document.body.setAttribute('data-music','on')}
 function markPause(){playing=false;mb.classList.remove('on');document.body.setAttribute('data-music','off')}
 function fallbackM(){
  if(fb)return;fb=true;
+ try{if(ac&&ac.close)ac.close()}catch(e){}
+ ac=null;
  try{
   bgm.loop=true;bgm.volume=.7;
-  var p=bgm.play();
-  if(p&&p.then)p.then(markPlay).catch(function(){});else markPlay();
+  mb.hidden=false;
+  if(wanted){
+   var p=bgm.play();
+   if(p&&p.then)p.then(markPlay).catch(function(){markPause()});else markPlay();
+  }
  }catch(e){}
 }
 function startM(){
- if(ac)return;
+ if(ac||fb)return;
+ wanted=true;
  try{
   var AC=window.AudioContext||window.webkitAudioContext;
   if(!AC){fallbackM();return}
   ac=new AC();
-  if(ac.state==='suspended')ac.resume();
+  try{var r0=ac.resume();if(r0&&r0.catch)r0.catch(function(){})}catch(e){}
   gainN=ac.createGain();gainN.gain.value=.7;gainN.connect(ac.destination);
+  var settled=false;
+  var fail=function(){if(!settled){settled=true;fallbackM()}};
   fetch('music.mp3').then(function(r){if(!r.ok)throw 0;return r.arrayBuffer()})
-   .then(function(b){return ac.decodeAudioData(b)})
+   .then(function(b){
+    return new Promise(function(res,rej){
+     try{
+      var d=ac.decodeAudioData(b,res,rej); // callback form (works on older Safari)
+      if(d&&d.then)d.then(res,rej);        // promise form (newer engines)
+     }catch(e){rej(e)}
+    });
+   })
    .then(function(buf){
+    if(settled)return;
+    settled=true;
     var s=ac.createBufferSource();s.buffer=buf;s.loop=true;s.connect(gainN);s.start(0);
     ready=true;markPlay();
-   }).catch(fallbackM);
+    if(ac.state!=='running'){var r1=ac.resume();if(r1&&r1.catch)r1.catch(function(){})}
+    // iOS watchdog: if the context stays suspended/interrupted, switch to the plain element
+    setTimeout(function(){
+     if(fb||!ac)return;
+     if(ac.state==='running')return;
+     var r2=ac.resume();
+     setTimeout(function(){if(!fb&&ac&&ac.state!=='running')fallbackM()},2500);
+     if(r2&&r2.catch)r2.catch(function(){});
+    },4000);
+   }).catch(fail);
  }catch(e){fallbackM()}
 }
+function ensurePlaying(){
+ if(!wanted)return;
+ if(fb){
+  if(playing&&bgm.paused){var q=bgm.play();if(q&&q.catch)q.catch(function(){})}
+ }else if(ac&&ready&&playing&&ac.state!=='running'){
+  var r=ac.resume();if(r&&r.catch)r.catch(function(){});
+ }
+}
+['touchstart','click'].forEach(function(ev){document.addEventListener(ev,ensurePlaying,{passive:true,capture:true})});
 mb.addEventListener('click',function(){
  if(fb){
-  if(playing){bgm.pause();markPause()}
-  else{var q=bgm.play();if(q&&q.catch)q.catch(function(){});markPlay()}
+  if(playing){wanted=false;bgm.pause();markPause()}
+  else{wanted=true;var q=bgm.play();if(q&&q.catch)q.catch(function(){});markPlay()}
  }else if(ac&&ready){
-  if(playing){ac.suspend();markPause()}
-  else{ac.resume();markPlay()}
+  if(playing){wanted=false;ac.suspend();markPause()}
+  else{wanted=true;var r=ac.resume();if(r&&r.catch)r.catch(function(){});markPlay()}
  }
 });
 document.addEventListener('visibilitychange',function(){
  if(document.hidden){
-  if(fb&&playing)bgm.pause();else if(ac&&playing)ac.suspend();
- }else{
-  if(fb&&playing){var q=bgm.play();if(q&&q.catch)q.catch(function(){})}
-  else if(ac&&playing)ac.resume();
- }
+  if(fb&&playing)bgm.pause();
+  else if(ac&&playing&&ac.state==='running')ac.suspend();
+ }else{ensurePlaying()}
 });
 $('#open').addEventListener('click',function(){startM()});
 // light parallax
